@@ -9,6 +9,9 @@ if (!connectionString) {
 }
 
 const adapter = new PrismaPg({ connectionString });
-const prisma = new PrismaClient({ adapter });
+const log = process.env.NODE_ENV === 'development'
+  ? ['query', 'warn', 'error']
+  : ['warn', 'error'];
+const prisma = new PrismaClient({ adapter, log });
 
 module.exports = prisma;

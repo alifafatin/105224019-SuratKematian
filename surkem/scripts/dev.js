@@ -4,6 +4,9 @@ const path = require('node:path');
 const appDirectory = path.resolve(__dirname, '..');
 const processes = [];
 let shuttingDown = false;
+const inspectorArgs = process.argv
+  .slice(2)
+  .filter((argument) => /^--inspect(?:-brk)?(?:=.*)?$/.test(argument));
 
 function stop(code) {
   if (shuttingDown) return;
@@ -40,7 +43,7 @@ const backendDirectory = path.join(appDirectory, 'backend');
 const nextCli = path.join(appDirectory, 'node_modules', 'next', 'dist', 'bin', 'next');
 
 start('Backend Surkem', process.execPath, ['server.js'], backendDirectory);
-start('Next.js', process.execPath, [nextCli, 'dev'], appDirectory);
+start('Next.js', process.execPath, [...inspectorArgs, nextCli, 'dev'], appDirectory);
 
 process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));

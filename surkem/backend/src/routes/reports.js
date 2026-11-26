@@ -6,6 +6,7 @@ const {
   decryptSensitiveValue,
   encryptSensitiveValue,
 } = require('../security/sensitive-data');
+const { deleteReportByRegistrationNumber } = require('../services/delete-report');
 
 const router = Router();
 const reportStatuses = [
@@ -246,13 +247,8 @@ router.delete('/:id', async (req, res) => {
   }
 
   try {
-    const report = await prisma.deathReport.findUnique({
-      where: { registrationNumber: id.data },
-      select: { id: true },
-    });
-    if (!report) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
-
-    await prisma.deathReport.delete({ where: { id: report.id } });
+    const deleted = await deleteReportByRegistrationNumber(prisma, id.data);
+    if (!deleted) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     return res.status(204).end();
   } catch (error) {
     console.error('Gagal menghapus pengajuan:', error);
