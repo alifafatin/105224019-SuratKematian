@@ -4,9 +4,9 @@ info:
   version: 1.0.0
   description: |
     API v1 for death reports and their linked reporter profiles. The local
-    Next.js application serves this API under /api/v1. The API currently
-    follows the application's existing authorization behavior; do not expose
-    personal data to untrusted networks without appropriate access control.
+    Next.js application serves this API under /api/v1. Report and user
+    operations require a Better Auth session and enforce role and data scope.
+    Anonymous status pages expose only registration number, date, and status.
 servers:
   - url: http://localhost:3000/api/v1
     description: Local Next.js application
@@ -14,6 +14,8 @@ security: []
 tags:
   - name: Reports
     description: Death reports and their linked reporter profiles
+  - name: Users
+    description: User information restricted to ADMIN
   - name: Weather
     description: Current weather from Open-Meteo
 paths:
@@ -48,6 +50,8 @@ paths:
       tags: [Reports]
       operationId: listDeathReports
       summary: List death reports
+      security:
+        - BetterAuthSession: []
       description: |
         Returns reports ordered by submission time, newest first. `limit` and
         its Indonesian alias `batas` are mutually exclusive. Unrecognized
@@ -97,12 +101,18 @@ paths:
                     $ref: '#/components/schemas/Pagination'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
     post:
       tags: [Reports]
       operationId: createDeathReport
       summary: Create a death report
+      security:
+        - BetterAuthSession: []
       description: |
         Creates a report and encrypts the submitted NIK values before storage.
         Zod trims the fields that have trim validation; unknown object fields
@@ -136,6 +146,10 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
           description: A unique report value conflicts with an existing record.
           content:
@@ -153,6 +167,8 @@ paths:
       tags: [Reports]
       operationId: getDeathReportByRegistrationNumber
       summary: Get a death report
+      security:
+        - BetterAuthSession: []
       responses:
         '200':
           description: Report found.
@@ -168,12 +184,18 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
     patch:
       tags: [Reports]
       operationId: patchDeathReportByRegistrationNumber
       summary: Partially update a death report
+      security:
+        - BetterAuthSession: []
       description: |
         At least one of `status`, `rtRwSignature`, `dukcapilIssuance`, or
         `notes` is required. Empty objects for the JSON fields are allowed.
@@ -202,6 +224,10 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/ValidationError'
         '500':
@@ -210,6 +236,8 @@ paths:
       tags: [Reports]
       operationId: deleteDeathReportByRegistrationNumber
       summary: Delete a death report
+      security:
+        - BetterAuthSession: []
       description: |
         Returns no response body on success. A foreign-key constraint failure
         is reported as a conflict; the current schema has no child relation to
@@ -221,6 +249,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
           description: A foreign-key constraint prevents deletion.
           content:
@@ -237,6 +269,8 @@ paths:
       operationId: getReporterProfileForDeathReport
       summary: Get the report's linked reporter profile
       description: Returns only the linked profile's `nama` and `phone`.
+      security:
+        - BetterAuthSession: []
       responses:
         '200':
           description: Linked profile found.
@@ -256,9 +290,54 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /pengguna:
+    get:
+      tags: [Users]
+      operationId: listUsers
+      summary: List users
+      description: Returns only the minimal ID, name, email, and role DTO; ADMIN only.
+      security:
+        - BetterAuthSession: []
+      responses:
+        '200':
+          description: User collection.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [users]
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, email, role]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        email: { type: string, format: email }
+                        role:
+                          type: string
+                          enum: [PENGGUNA, RTRW, ADMIN]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
 components:
+  securitySchemes:
+    BetterAuthSession:
+      type: apiKey
+      in: cookie
+      name: better-auth.session_token
+      description: Better Auth session cookie; HTTPS production may use a Secure-prefixed name.
   parameters:
     RegistrationNumber:
       in: path
@@ -270,6 +349,18 @@ components:
         minLength: 1
         maxLength: 100
   responses:
+    Unauthorized:
+      description: A valid Better Auth session is required.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: The authenticated role is not permitted to perform the operation.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     BadRequest:
       description: Invalid path or query parameter, or malformed request JSON.
       content:

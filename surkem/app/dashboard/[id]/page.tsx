@@ -1,9 +1,13 @@
 import React from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getReportById } from '@/lib/data';
+import { sesiWajib } from '@/lib/dal';
+import { boleh } from '@/lib/otorisasi';
+import { cariPengajuanUntuk } from '@/lib/layanan/death-report';
 import BadgeStatus from '@/components/BadgeStatus';
 import ApprovalActions from './ApprovalActions';
+
+export const instant = false;
 
 interface DashboardDetailPageProps {
   params: Promise<{ id: string }>;
@@ -17,8 +21,10 @@ export default async function DashboardDetailPage({ params }: DashboardDetailPag
     notFound();
   }
 
-  // Lookup record from lib/data.ts (supports SK-2026-00630, SRK-..., etc.)
-  const report = await getReportById(id);
+  const pengguna = await sesiWajib();
+  if (!boleh(pengguna, 'pengajuan:lihat')) notFound();
+
+  const report = await cariPengajuanUntuk(pengguna, id);
 
   if (!report) {
     notFound();
@@ -80,7 +86,7 @@ export default async function DashboardDetailPage({ params }: DashboardDetailPag
         <h2 id="section-actions-heading" className="sr-only">
           Aksi Otorisasi dan Persetujuan Berkas
         </h2>
-        <ApprovalActions report={report} />
+        {pengguna.peran !== 'PENGGUNA' && <ApprovalActions report={report} />}
       </section>
 
       {/* Detailed Identity & Administrative Data Grid */}

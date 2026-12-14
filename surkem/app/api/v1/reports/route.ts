@@ -8,9 +8,10 @@ import {
   createProblemDetails,
   validationErrors,
 } from '../../../../backend/src/http/problem-details';
+import { ambilSesi } from '@/lib/dal';
+import { boleh } from '@/lib/otorisasi';
+import { cakupanDataPengajuan } from '@/lib/layanan/death-report';
 import { z } from 'zod';
-
-export const runtime = 'nodejs';
 
 const reportStatuses = [
   'DRAFT_ENCRYPTED',
@@ -105,6 +106,14 @@ function isPrismaError(error: unknown, code: string): boolean {
 }
 
 export async function GET(request: Request) {
+  const pengguna = await ambilSesi();
+  if (!pengguna) {
+    return problemResponse(request, 401, 'Unauthorized', 'Authentication is required.');
+  }
+  if (!boleh(pengguna, 'pengajuan:lihat')) {
+    return problemResponse(request, 403, 'Forbidden', 'You cannot view death reports.');
+  }
+
   const url = new URL(request.url);
   const rawQuery: Record<string, string> = {};
   for (const [key, value] of url.searchParams) {
@@ -123,7 +132,11 @@ export async function GET(request: Request) {
 
   const { page, status } = query.data;
   const limit = query.data.batas ?? query.data.limit ?? 25;
-  const where = status ? { status } : {};
+  const cakupan = await cakupanDataPengajuan(pengguna);
+  if (!cakupan) {
+    return problemResponse(request, 403, 'Forbidden', 'No officer territory is assigned to this account.');
+  }
+  const where = { ...cakupan, ...(status ? { status } : {}) };
 
   try {
     const [rows, total] = await prisma.$transaction([
@@ -157,6 +170,14 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const pengguna = await ambilSesi();
+  if (!pengguna) {
+    return problemResponse(request, 401, 'Unauthorized', 'Authentication is required.');
+  }
+  if (!boleh(pengguna, 'pengajuan:buat')) {
+    return problemResponse(request, 403, 'Forbidden', 'Only warga accounts can submit a report.');
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -198,6 +219,7 @@ export async function POST(request: Request) {
         id,
         registrationNumber,
         ...reportData,
+        pemilikId: pengguna.id,
         reporterNik: input.data.reporterNik
           ? encryptSensitiveValue(input.data.reporterNik, 'DeathReport.reporterNik')
           : null,

@@ -45,7 +45,7 @@ export default function CertificateNotFound() {
             href="/unduh"
             className="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-semibold text-xs shadow-xs transition-colors"
           >
-            ← Kembali ke Katalog Akta
+            ← Kembali ke Cek Status
           </Link>
           <Link
             href="/"

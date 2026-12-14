@@ -4,8 +4,9 @@ import {
   createProblemDetails,
   validationErrors,
 } from '../../../../../../backend/src/http/problem-details';
-
-export const runtime = 'nodejs';
+import { ambilSesi } from '@/lib/dal';
+import { boleh } from '@/lib/otorisasi';
+import { cakupanDataPengajuan } from '@/lib/layanan/death-report';
 
 const registrationNumberSchema = z.string().trim().min(1).max(100);
 
@@ -37,6 +38,14 @@ function problemResponse(
 }
 
 export async function GET(request: Request, { params }: RouteContext) {
+  const pengguna = await ambilSesi();
+  if (!pengguna) {
+    return problemResponse(request, 401, 'Unauthorized', 'Authentication is required.');
+  }
+  if (!boleh(pengguna, 'pengajuan:lihat')) {
+    return problemResponse(request, 403, 'Forbidden', 'You cannot view death reports.');
+  }
+
   const { registrationNumber } = await params;
   const id = registrationNumberSchema.safeParse(registrationNumber);
   if (!id.success) {
@@ -50,8 +59,12 @@ export async function GET(request: Request, { params }: RouteContext) {
   }
 
   try {
-    const report = await prisma.deathReport.findUnique({
-      where: { registrationNumber: id.data },
+    const cakupan = await cakupanDataPengajuan(pengguna);
+    if (!cakupan) {
+      return problemResponse(request, 403, 'Forbidden', 'No officer territory is assigned to this account.');
+    }
+    const report = await prisma.deathReport.findFirst({
+      where: { registrationNumber: id.data, ...cakupan },
       select: {
         reporterProfile: {
           select: { nama: true, phone: true },

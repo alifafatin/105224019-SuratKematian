@@ -30,16 +30,18 @@ model WargaProfile {
 }
 
 model DeathReport {
-  id                 String   @id @default(cuid())
-  registrationNumber String   @unique
-  status             String   @default("AWAITING_RTRW_APPROVAL")
-  submittedAt        DateTime @default(now())
-  consentAt          DateTime @default(now())
+  id                 String        @id @default(cuid())
+  registrationNumber String        @unique
+  status             String        @default("AWAITING_RTRW_APPROVAL")
+  submittedAt        DateTime      @default(now())
+  consentAt          DateTime      @default(now())
   reporterName       String
   reporterNik        String?
   reporterContact    String
   reporterProfileId  Int?
   reporterProfile    WargaProfile? @relation(fields: [reporterProfileId], references: [id], onDelete: SetNull)
+  pemilikId          String?
+  pemilik            AuthUser?     @relation(fields: [pemilikId], references: [id], onDelete: Cascade)
   authMethod         String
   relation           String
   deceasedName       String
@@ -65,4 +67,84 @@ model DeathReport {
   @@index([submittedAt])
   @@index([status])
   @@index([reporterProfileId])
+  @@index([pemilikId])
+}
+
+model AuthUser {
+  id            String        @id
+  name          String
+  email         String
+  emailVerified Boolean       @default(false)
+  image         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  role          String?       @default("PENGGUNA")
+  sessions      Session[]
+  accounts      Account[]
+  pengajuan     DeathReport[]
+  wilayahTugas  PetugasWilayah?
+
+  @@unique([email])
+  @@map("AuthUser")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  authuser  AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  authuser              AuthUser  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model PetugasWilayah {
+  id         Int      @id @default(autoincrement())
+  userId     String   @unique
+  user       AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rt         String
+  rw         String
+  kelurahan  String
+  kecamatan  String
+  city       String
+
+  @@index([city, kecamatan, kelurahan, rw, rt])
 }

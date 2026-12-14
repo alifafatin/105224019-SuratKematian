@@ -6,8 +6,9 @@ import {
   createProblemDetails,
   validationErrors,
 } from '../../../../../backend/src/http/problem-details';
-
-export const runtime = 'nodejs';
+import { ambilSesi } from '@/lib/dal';
+import { boleh } from '@/lib/otorisasi';
+import { cakupanDataPengajuan } from '@/lib/layanan/death-report';
 
 const reportStatuses = [
   'DRAFT_ENCRYPTED',
@@ -65,6 +66,14 @@ function isPrismaError(error: unknown, code: string): boolean {
 }
 
 export async function GET(request: Request, { params }: RouteContext) {
+  const pengguna = await ambilSesi();
+  if (!pengguna) {
+    return problemResponse(request, 401, 'Unauthorized', 'Authentication is required.');
+  }
+  if (!boleh(pengguna, 'pengajuan:lihat')) {
+    return problemResponse(request, 403, 'Forbidden', 'You cannot view death reports.');
+  }
+
   const { registrationNumber } = await params;
   const id = registrationNumberSchema.safeParse(registrationNumber);
   if (!id.success) {
@@ -78,8 +87,12 @@ export async function GET(request: Request, { params }: RouteContext) {
   }
 
   try {
-    const row = await prisma.deathReport.findUnique({
-      where: { registrationNumber: id.data },
+    const cakupan = await cakupanDataPengajuan(pengguna);
+    if (!cakupan) {
+      return problemResponse(request, 403, 'Forbidden', 'No officer territory is assigned to this account.');
+    }
+    const row = await prisma.deathReport.findFirst({
+      where: { registrationNumber: id.data, ...cakupan },
     });
     if (!row) {
       return problemResponse(
@@ -102,6 +115,16 @@ export async function GET(request: Request, { params }: RouteContext) {
 }
 
 export async function PATCH(request: Request, { params }: RouteContext) {
+  const pengguna = await ambilSesi();
+  if (!pengguna) {
+    return problemResponse(request, 401, 'Unauthorized', 'Authentication is required.');
+  }
+  const isRTRW = boleh(pengguna, 'pengajuan:verifikasi');
+  const isAdmin = boleh(pengguna, 'pengajuan:terbitkan');
+  if (!isRTRW && !isAdmin) {
+    return problemResponse(request, 403, 'Forbidden', 'You cannot update death reports.');
+  }
+
   const { registrationNumber } = await params;
   const id = registrationNumberSchema.safeParse(registrationNumber);
   if (!id.success) {
@@ -138,8 +161,37 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   }
 
   try {
+    const cakupan = await cakupanDataPengajuan(pengguna);
+    if (!cakupan) {
+      return problemResponse(request, 403, 'Forbidden', 'No officer territory is assigned to this account.');
+    }
+    const existing = await prisma.deathReport.findFirst({
+      where: { registrationNumber: id.data, ...cakupan },
+      select: { id: true, status: true },
+    });
+    if (!existing) {
+      return problemResponse(request, 404, 'Not Found', 'The report was not found.');
+    }
+
+    if (
+      (isRTRW && input.data.status !== 'ED25519_SIGNED') ||
+      (isAdmin && input.data.status !== undefined && input.data.status !== 'CERTIFICATE_ISSUED')
+    ) {
+      return problemResponse(request, 403, 'Forbidden', 'This role cannot perform the requested report transition.');
+    }
+    if (
+      isRTRW &&
+      existing.status !== 'AWAITING_RTRW_APPROVAL' &&
+      existing.status !== 'DRAFT_ENCRYPTED'
+    ) {
+      return problemResponse(request, 403, 'Forbidden', 'This report is not awaiting RT/RW review.');
+    }
+    if (isAdmin && input.data.status === 'CERTIFICATE_ISSUED' && existing.status !== 'ED25519_SIGNED' && existing.status !== 'PROCESSING_DUKCAPIL') {
+      return problemResponse(request, 403, 'Forbidden', 'This report is not ready for Dukcapil issuance.');
+    }
+
     const row = await prisma.deathReport.update({
-      where: { registrationNumber: id.data },
+      where: { id: existing.id },
       data: input.data,
     });
     revalidateTag('DeathReport', 'max');
@@ -164,6 +216,15 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 }
 
 export async function DELETE(request: Request, { params }: RouteContext) {
+  const pengguna = await ambilSesi();
+  if (!pengguna) {
+    return problemResponse(request, 401, 'Unauthorized', 'Authentication is required.');
+  }
+  const isAdmin = boleh(pengguna, 'pengajuan:terbitkan');
+  if (!isAdmin && !boleh(pengguna, 'pengajuan:hapus-milik')) {
+    return problemResponse(request, 403, 'Forbidden', 'You cannot delete death reports.');
+  }
+
   const { registrationNumber } = await params;
   const id = registrationNumberSchema.safeParse(registrationNumber);
   if (!id.success) {
@@ -177,9 +238,16 @@ export async function DELETE(request: Request, { params }: RouteContext) {
   }
 
   try {
-    await prisma.deathReport.delete({
-      where: { registrationNumber: id.data },
+    const cakupan = await cakupanDataPengajuan(pengguna);
+    if (!cakupan) {
+      return problemResponse(request, 403, 'Forbidden', 'No officer territory is assigned to this account.');
+    }
+    const deleted = await prisma.deathReport.deleteMany({
+      where: { registrationNumber: id.data, ...cakupan },
     });
+    if (deleted.count === 0) {
+      return problemResponse(request, 404, 'Not Found', 'The report was not found.');
+    }
     revalidateTag('DeathReport', 'max');
     return new Response(null, { status: 204 });
   } catch (error) {

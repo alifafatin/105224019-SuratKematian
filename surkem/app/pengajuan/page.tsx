@@ -13,6 +13,7 @@ import {
 import { deathReportFormSchema } from '@/lib/schemas/death-report';
 import { DeathReport, RTRWOfficer, AuthMethod } from '@/types';
 import { saveDeathReport } from '@/lib/report-actions';
+import { authClient } from '@/lib/auth-client';
 
 interface FormErrors {
   reporterName?: string;
@@ -68,13 +69,17 @@ function ReporterPortalContent() {
     getWargaSession,
     () => null
   );
+  const { data: authSession, isPending: sessionPending } = authClient.useSession();
 
   // Step 1: Authentication & Reporter Identity
   const authMethod = initialAuth;
   const [contactOverride, setContactOverride] = useState<string | null>(null);
   const [reporterNameOverride, setReporterNameOverride] = useState<string | null>(null);
-  const contactInput = contactOverride ?? (initialContact || wargaSession?.phone || '');
-  const reporterName = reporterNameOverride ?? wargaSession?.name ?? '';
+  const accountContact = authMethod === 'email'
+    ? authSession?.user.email
+    : wargaSession?.phone;
+  const contactInput = contactOverride ?? (initialContact || accountContact || '');
+  const reporterName = reporterNameOverride ?? authSession?.user.name ?? wargaSession?.name ?? '';
   const [reporterNik, setReporterNik] = useState('');
   const [relation, setRelation] = useState('');
 
@@ -249,6 +254,42 @@ function ReporterPortalContent() {
     setSubmittedReport(result.data);
     setShowReceiptModal(true);
   };
+
+  if (sessionPending) {
+    return (
+      <p role="status" className="mx-auto max-w-7xl px-4 py-12 text-sm text-slate-700">
+        Memeriksa sesi pengguna...
+      </p>
+    );
+  }
+
+  if (!authSession?.user) {
+    return (
+      <section className="mx-auto max-w-2xl px-4 py-16 text-center">
+        <h1 className="text-2xl font-bold text-slate-950">Masuk untuk membuat pengajuan</h1>
+        <p className="mt-3 text-sm text-slate-700">
+          Pengajuan baru ditautkan ke akun agar hanya pemiliknya dan petugas berwenang yang dapat melihatnya.
+        </p>
+        <Link
+          href="/masuk?next=%2Fpengajuan"
+          className="mt-6 inline-flex rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800"
+        >
+          Masuk
+        </Link>
+      </section>
+    );
+  }
+
+  if (authSession.user.role !== 'PENGGUNA') {
+    return (
+      <section className="mx-auto max-w-2xl px-4 py-16 text-center">
+        <h1 className="text-2xl font-bold text-slate-950">Akses khusus warga</h1>
+        <p className="mt-3 text-sm text-slate-700">
+          Akun petugas tidak dapat mengirim pengajuan warga.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
@@ -500,7 +541,7 @@ function ReporterPortalContent() {
                   </div>
                 </div>
                 <p id="deceasedNik-hint" className="mt-1 text-[11px] text-slate-600">
-                  NIK dicatat sebagai bagian dari data pengajuan. Enkripsi belum diterapkan pada tahap ini.
+                  NIK dienkripsi sebelum disimpan dan hanya ditampilkan pada sesi berwenang.
                 </p>
                 {errors.deceasedNik && (
                   <p id="deceasedNik-error" role="alert" className="mt-1 text-xs font-semibold text-red-700">
@@ -1031,7 +1072,7 @@ function ReporterPortalContent() {
               href="/unduh"
               className="w-full inline-flex items-center justify-center px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg shadow-2xs"
             >
-              🔍 Lacak & Unduh Akta →
+              🔍 Cek Status Pengajuan →
             </Link>
           </div>
         </aside>

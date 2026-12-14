@@ -145,7 +145,7 @@ export default function LandingPage() {
             href="/unduh"
             className="inline-flex w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-6 py-3 text-sm font-bold text-slate-800 hover:bg-slate-100 sm:w-auto"
           >
-            Cari &amp; Unduh Akta
+            Cek Status Pengajuan
           </Link>
         </div>
       </section>

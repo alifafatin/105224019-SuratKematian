@@ -1,4 +1,5 @@
 import { decryptSensitiveValue } from '../../backend/src/security/sensitive-data';
+import { deathReportApiSchema, type DeathReportApi } from '@/lib/schemas/death-report-api';
 
 export type DeathReportRow = {
   registrationNumber: string;
@@ -30,9 +31,9 @@ export type DeathReportRow = {
   notes: string | null;
 };
 
-export function toDeathReport(row: DeathReportRow) {
+export function toDeathReport(row: DeathReportRow): DeathReportApi {
   const isEmail = row.authMethod === 'email';
-  return {
+  return deathReportApiSchema.parse({
     id: row.registrationNumber,
     reporter: {
       name: row.reporterName,
@@ -68,5 +69,5 @@ export function toDeathReport(row: DeathReportRow) {
     rtRwSignature: row.rtRwSignature || undefined,
     dukcapilIssuance: row.dukcapilIssuance || undefined,
     notes: row.notes || undefined,
-  };
+  });
 }

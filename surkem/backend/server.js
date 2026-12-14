@@ -3,10 +3,7 @@ require('dotenv').config();
 
 const authRoutes = require('./src/routes/auth');
 const wargaRoutes = require('./src/routes/warga');
-const reportRoutes = require('./src/routes/reports');
-const { createReportsV1Router } = require('./src/routes/reports-v1');
 const { problemErrorHandler, sendProblem } = require('./src/http/problem-details');
-const prisma = require('./src/config/prisma');
 const { getEncryptionKey } = require('./src/security/sensitive-data');
 
 const app = express();
@@ -21,8 +18,6 @@ app.get('/', (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/warga', wargaRoutes);
-app.use('/api/reports', reportRoutes);
-app.use('/api/v1/reports', createReportsV1Router({ prisma }));
 app.use('/api/v1', (req, res) => sendProblem(res, req, {
   status: 404,
   title: 'Not Found',

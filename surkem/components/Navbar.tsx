@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { UserSession } from '@/types';
 import { getUserSession, logoutUser, subscribeToUserSession } from '@/lib/mockData';
+import { authClient } from '@/lib/auth-client';
+import TombolKeluar from '@/components/TombolKeluar';
 
 function getServerSessionSnapshot(): null {
   return null;
@@ -60,6 +62,7 @@ export function Navbar() {
     getUserSession,
     getServerSessionSnapshot
   );
+  const { data: authSession } = authClient.useSession();
   const router = useRouter();
   const isOfficer = session?.role === 'rtrw' || session?.role === 'dukcapil';
   const applicationHref = session ? '/pengajuan' : '/login-warga';
@@ -67,7 +70,7 @@ export function Navbar() {
   const navLinks = [
     { href: '/', label: 'Beranda' },
     { href: applicationHref, label: 'Ajukan Surat Kematian' },
-    { href: '/unduh', label: 'Cari & Unduh Akta' },
+    { href: '/unduh', label: 'Cek Status Pengajuan' },
   ];
 
   const handleLogout = () => {
@@ -117,7 +120,7 @@ export function Navbar() {
           </nav>
 
           <div className="hidden items-center gap-2 sm:flex">
-            {session?.role === 'warga' && (
+            {session?.role === 'warga' && !authSession?.user && (
               <>
                 <span className="max-w-40 truncate rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-950">
                   Warga: {session.name}
@@ -132,7 +135,7 @@ export function Navbar() {
               </>
             )}
 
-            {isOfficer && (
+            {isOfficer && !authSession?.user && (
               <>
                 <span
                   className={`max-w-40 truncate rounded-full border px-3 py-1.5 text-xs font-bold ${
@@ -159,13 +162,39 @@ export function Navbar() {
               </>
             )}
 
-            {!session && (
+            {authSession?.user && (
+              <>
+                <span className="max-w-40 truncate rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-950">
+                  {authSession.user.role === 'ADMIN'
+                    ? 'Dukcapil'
+                    : authSession.user.role === 'RTRW'
+                      ? 'RT/RW'
+                      : 'Warga'}
+                  : {authSession.user.name}
+                </span>
+                <Link
+                  href="/dasbor"
+                  className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                >
+                  Dasbor
+                </Link>
+                <TombolKeluar />
+              </>
+            )}
+
+            {!session && !authSession?.user && (
               <>
                 <Link
-                  href="/login-warga"
+                  href="/masuk"
                   className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                 >
-                  Login Warga
+                  Masuk
+                </Link>
+                <Link
+                  href="/daftar"
+                  className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                >
+                  Daftar
                 </Link>
                 <Link
                   href="/login-petugas"
@@ -207,7 +236,7 @@ export function Navbar() {
             </Link>
           ))}
 
-          {isOfficer && (
+          {isOfficer && !authSession?.user && (
             <Link
               href="/dashboard"
               onClick={() => setMobileMenuOpen(false)}
@@ -217,7 +246,7 @@ export function Navbar() {
             </Link>
           )}
 
-          {session && (
+          {session && !authSession?.user && (
             <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-3">
               <span className="truncate text-sm font-semibold text-slate-800">
                 {session.name}
@@ -232,14 +261,43 @@ export function Navbar() {
             </div>
           )}
 
-          {!session && (
+          {authSession?.user && (
+            <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-3">
+              <span className="truncate text-sm font-semibold text-slate-800">
+                {authSession.user.name} · {authSession.user.role === 'ADMIN'
+                  ? 'Dukcapil'
+                  : authSession.user.role === 'RTRW'
+                    ? 'RT/RW'
+                    : 'Warga'}
+              </span>
+              <span className="flex items-center gap-2">
+                <Link
+                  href="/dasbor"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-blue-800"
+                >
+                  Dasbor
+                </Link>
+                <TombolKeluar />
+              </span>
+            </div>
+          )}
+
+          {!session && !authSession?.user && (
             <>
               <Link
-                href="/login-warga"
+                href="/masuk"
                 onClick={() => setMobileMenuOpen(false)}
                 className="block rounded-lg px-3 py-2.5 text-sm font-semibold text-blue-800 hover:bg-blue-50"
               >
-                Login Warga
+                Masuk
+              </Link>
+              <Link
+                href="/daftar"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block rounded-lg px-3 py-2.5 text-sm font-semibold text-blue-800 hover:bg-blue-50"
+              >
+                Daftar
               </Link>
               <Link
                 href="/login-petugas"

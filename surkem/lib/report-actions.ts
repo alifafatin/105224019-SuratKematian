@@ -2,10 +2,18 @@
 
 import { z } from 'zod';
 import type { CertificateStatus, DeathReport } from '@/types';
+import { ambilSesi } from '@/lib/dal';
+import { boleh } from '@/lib/otorisasi';
+import {
+  buatPengajuanUntuk,
+  cakupanDataPengajuan,
+  daftarPengajuanLengkapUntuk,
+  hapusPengajuanUntuk,
+} from '@/lib/layanan/death-report';
+import prisma from '../backend/src/config/prisma';
+import { toDeathReport } from '@/lib/api/death-report';
 import {
   createDeathReportSchema,
-  deathReportResponseSchema,
-  deathReportsResponseSchema,
   type CreateDeathReportInput,
 } from '@/lib/schemas/death-report-api';
 
@@ -48,24 +56,15 @@ type ActionResult<T> = {
   fieldErrors?: Record<string, string>;
 };
 
-function getReportsUrl() {
-  const backendUrl = process.env.BACKEND_API_URL;
-  if (!backendUrl) throw new Error('BACKEND_API_URL belum dikonfigurasi.');
-  return `${backendUrl.replace(/\/$/, '')}/api/reports`;
-}
-
-async function readJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch (error) {
-    console.error('Respons backend pengajuan bukan JSON yang valid:', error);
-    throw new Error('Respons backend tidak valid.');
-  }
-}
-
 export async function saveDeathReport(
   input: CreateDeathReportInput
 ): Promise<ActionResult<DeathReport>> {
+  const pengguna = await ambilSesi();
+  if (!pengguna) return { error: 'Silakan masuk untuk mengirim pengajuan.' };
+  if (!boleh(pengguna, 'pengajuan:buat')) {
+    return { error: 'Akun ini tidak memiliki izin untuk mengirim pengajuan.' };
+  }
+
   const parsedInput = createDeathReportSchema.safeParse(input);
   if (!parsedInput.success) {
     return {
@@ -82,69 +81,26 @@ export async function saveDeathReport(
   }
 
   try {
-    const response = await fetch(getReportsUrl(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(parsedInput.data),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
-    });
-
-    if (response.status === 400) {
-      const payload = await readJson(response);
-      const validation = z
-        .object({
-          error: z.string().optional(),
-          fieldErrors: z.record(z.string(), z.string()).optional(),
-        })
-        .safeParse(payload);
-      return {
-        error: validation.success
-          ? validation.data.error || 'Periksa kembali data pada field yang ditandai.'
-          : 'Data pengajuan tidak valid atau belum lengkap.',
-        fieldErrors: validation.success ? validation.data.fieldErrors : undefined,
-      };
-    }
-    if (!response.ok) {
-      console.error(`Backend pengajuan merespons dengan status ${response.status}.`);
-      return { error: 'Pengajuan gagal disimpan. Coba lagi nanti.' };
-    }
-
-    const result = deathReportResponseSchema.safeParse(await readJson(response));
-    if (!result.success) {
-      console.error('Respons backend pengajuan tidak sesuai format.');
-      return { error: 'Respons layanan penyimpanan tidak valid.' };
-    }
-    return { data: result.data.report };
+    return { data: await buatPengajuanUntuk(pengguna, parsedInput.data) };
   } catch (error) {
-    console.error('Layanan database pengajuan tidak dapat dijangkau:', error);
-    return {
-      error:
-        error instanceof Error && error.message === 'BACKEND_API_URL belum dikonfigurasi.'
-          ? 'Layanan penyimpanan belum dikonfigurasi.'
-          : 'Layanan database sedang tidak tersedia. Coba lagi nanti.',
-    };
+    console.error('Gagal menyimpan pengajuan melalui Server Action:', error);
+    return { error: 'Pengajuan gagal disimpan. Coba lagi nanti.' };
   }
 }
 
 export async function loadDeathReports(): Promise<ActionResult<DeathReport[]>> {
+  const pengguna = await ambilSesi();
+  if (!pengguna) return { error: 'Sesi tidak valid.' };
+  if (!boleh(pengguna, 'pengajuan:lihat')) {
+    return { error: 'Akun ini tidak memiliki izin untuk melihat pengajuan.' };
+  }
+
   try {
-    const response = await fetch(getReportsUrl(), {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) {
-      console.error(`Backend daftar pengajuan merespons dengan status ${response.status}.`);
-      return { error: 'Daftar pengajuan gagal dimuat.' };
-    }
-    const result = deathReportsResponseSchema.safeParse(await readJson(response));
-    if (!result.success) {
-      console.error('Respons daftar pengajuan tidak sesuai format.');
-      return { error: 'Respons daftar pengajuan tidak valid.' };
-    }
-    return { data: result.data.reports };
+    const reports = await daftarPengajuanLengkapUntuk(pengguna);
+    if (!reports) return { error: 'Akun RT/RW belum memiliki wilayah tugas.' };
+    return { data: reports };
   } catch (error) {
-    console.error('Layanan daftar pengajuan tidak dapat dijangkau:', error);
+    console.error('Gagal memuat daftar pengajuan melalui Server Action:', error);
     return { error: 'Database sedang tidak dapat dihubungi.' };
   }
 }
@@ -158,55 +114,74 @@ export async function updateDeathReport(
     notes?: string;
   }
 ): Promise<ActionResult<DeathReport>> {
+  const pengguna = await ambilSesi();
+  if (!pengguna) return { error: 'Sesi tidak valid.' };
+  const isRTRW = boleh(pengguna, 'pengajuan:verifikasi');
+  const isAdmin = boleh(pengguna, 'pengajuan:terbitkan');
+  if (!isRTRW && !isAdmin) {
+    return { error: 'Akun ini tidak memiliki izin untuk mengubah pengajuan.' };
+  }
+
   const parsedInput = updateSchema.safeParse(input);
   if (!parsedInput.success) return { error: 'Perubahan data pengajuan tidak valid.' };
 
   try {
-    const response = await fetch(`${getReportsUrl()}/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(parsedInput.data),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
+    const cakupan = await cakupanDataPengajuan(pengguna);
+    if (!cakupan) return { error: 'Akun RT/RW belum memiliki wilayah tugas.' };
+    const existing = await prisma.deathReport.findFirst({
+      where: { registrationNumber: id, ...cakupan },
+      select: { id: true, status: true },
     });
-    if (response.status === 404) return { error: 'Pengajuan tidak ditemukan di database.' };
-    if (!response.ok) {
-      console.error(`Backend pembaruan pengajuan merespons dengan status ${response.status}.`);
-      return { error: 'Perubahan status gagal disimpan.' };
+    if (!existing) return { error: 'Pengajuan tidak ditemukan di database.' };
+    if (
+      (isRTRW && parsedInput.data.status !== 'ED25519_SIGNED') ||
+      (isAdmin && parsedInput.data.status !== 'CERTIFICATE_ISSUED')
+    ) {
+      return { error: 'Akun ini tidak dapat melakukan perubahan status tersebut.' };
     }
-    const result = deathReportResponseSchema.safeParse(await readJson(response));
-    if (!result.success) {
-      console.error('Respons pembaruan pengajuan tidak sesuai format.');
-      return { error: 'Respons layanan penyimpanan tidak valid.' };
+    if (
+      (isRTRW &&
+        existing.status !== 'AWAITING_RTRW_APPROVAL' &&
+        existing.status !== 'DRAFT_ENCRYPTED') ||
+      (isAdmin &&
+        existing.status !== 'ED25519_SIGNED' &&
+        existing.status !== 'PROCESSING_DUKCAPIL')
+    ) {
+      return { error: 'Status pengajuan belum mengizinkan tindakan tersebut.' };
     }
-    return { data: result.data.report };
+
+    const updated = await prisma.deathReport.update({
+      where: { id: existing.id },
+      data: parsedInput.data,
+    });
+    return { data: toDeathReport(updated) };
   } catch (error) {
-    console.error('Layanan pembaruan pengajuan tidak dapat dijangkau:', error);
-    return { error: 'Database sedang tidak dapat dihubungi.' };
+    console.error('Gagal memperbarui pengajuan melalui Server Action:', error);
+    return { error: 'Perubahan status gagal disimpan.' };
   }
 }
 
 export async function deleteDeathReport(id: string): Promise<ActionResult<true>> {
+  const pengguna = await ambilSesi();
+  if (!pengguna) return { error: 'Sesi tidak valid.' };
+  if (
+    !boleh(pengguna, 'pengajuan:hapus-milik') &&
+    !boleh(pengguna, 'pengajuan:hapus-semua')
+  ) {
+    return { error: 'Akun ini tidak memiliki izin untuk menghapus pengajuan.' };
+  }
+
   const parsedId = z.string().trim().min(1).max(100).safeParse(id);
   if (!parsedId.success) return { error: 'Nomor registrasi tidak valid.' };
 
   try {
-    const response = await fetch(
-      `${getReportsUrl()}/${encodeURIComponent(parsedId.data)}`,
-      {
-        method: 'DELETE',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(10_000),
-      }
-    );
-    if (response.status === 404) return { error: 'Pengajuan tidak ditemukan di database.' };
-    if (!response.ok) {
-      console.error(`Backend penghapusan pengajuan merespons dengan status ${response.status}.`);
-      return { error: 'Pengajuan gagal dihapus.' };
+    const deleted = await hapusPengajuanUntuk(pengguna, parsedId.data);
+    if (!deleted) {
+      return { error: 'Pengajuan tidak ditemukan di database.' };
     }
     return { data: true };
   } catch (error) {
-    console.error('Layanan penghapusan pengajuan tidak dapat dijangkau:', error);
-    return { error: 'Database sedang tidak dapat dihubungi.' };
+    console.error('Gagal menghapus pengajuan melalui Server Action:', error);
+    return { error: 'Pengajuan gagal dihapus.' };
   }
 }
