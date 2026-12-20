@@ -12,6 +12,17 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     maxPasswordLength: 128,
   },
+  rateLimit: {
+    enabled: true,
+    window: 60,
+    max: 5,
+    customRules: {
+      "/sign-in/email": {
+        window: 60,
+        max: 5,
+      },
+    },
+  },
   user: {
     modelName: "AuthUser",
     additionalFields: {

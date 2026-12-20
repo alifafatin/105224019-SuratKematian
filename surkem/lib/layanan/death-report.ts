@@ -113,3 +113,21 @@ export async function hapusPengajuanUntuk(
   });
   return result.count > 0;
 }
+
+export async function cariPengajuanAman(pengguna: Pengguna, q: string) {
+  const cakupan = await cakupanDataPengajuan(pengguna);
+  if (!cakupan) return null;
+
+  const rows = await prisma.deathReport.findMany({
+    where: {
+      ...cakupan,
+      OR: [
+        { deceasedName: { contains: q, mode: "insensitive" } },
+        { registrationNumber: { contains: q, mode: "insensitive" } },
+      ],
+    },
+    orderBy: { submittedAt: "desc" },
+    take: 50,
+  });
+  return rows.map(toDeathReport);
+}

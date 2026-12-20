@@ -52,4 +52,23 @@ server.
 Vitest menguji cookie sesi palsu, pendaftaran dengan `role=ADMIN`, pengabaian
 `pemilikId` dari klien, penolakan tamu, pemisahan laporan antar pemilik,
 cakupan wilayah RTRW, dan izin ADMIN. Perintah dan hasil lengkap praktikum ada di
-[docs/praktikum/modul-10.md](praktikum/modul-10.md).
+[docs/praktikum/modul-10.md](praktikum/modul-10.md) dan
+[docs/praktikum/modul-11.md](praktikum/modul-11.md).
+
+## Ringkasan Risiko dan Kontrol (Modul 11)
+
+| Kategori OWASP | Risiko | Kontrol yang Diterapkan | Status |
+|---|---|---|---|
+| A01 Broken Access Control | IDOR pada `PATCH /api/v1/reports/[registrationNumber]` | Validasi Zod `z.strictObject`, `cakupanDataPengajuan`, `updateMany` dengan `pemilikId` / wilayah, serta `404` + `catatKejadian("akses_ditolak")` jika `count === 0` | Ditutup |
+| A02 Security Misconfiguration | Ketiadaan security headers (`CSP`, `X-Frame-Options`, dll.) | Header keamanan HTTP (`Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`) di `next.config.mjs` | Ditutup |
+| A03 Software Supply Chain Failures | Kerentanan dependensi (`cross-spawn`, `minimatch`, `semver`, `effect`) | `npm audit fix` pada `surkem` (`0 vulnerabilities`); triase `effect` pada `prisma` di `surkem/backend` | Sebagian (triase backend) |
+| A05 Injection | SQL Injection via `$queryRawUnsafe` & Stored XSS via `dangerouslySetInnerHTML` | Query builder Prisma `findMany` (`contains`, `insensitive`, `take: 50`) + Zod `max(50)`, serta rendering teks React standar | Ditutup |
+| A07 Authentication Failures | Brute-force endpoint `/api/auth/sign-in/email` | Rate limiting Better Auth (`window: 60`, `max: 5` pada `/sign-in/email`) mengembalikan `429` mulai percobaan ke-6 | Ditutup |
+| A09 Security Logging & Monitoring Failures | Percobaan login gagal dan akses ditolak tidak tercatat terstruktur | `catatKejadian("login_gagal", ...)` dan `catatKejadian("akses_ditolak", ...)` ke log JSON tanpa mencatat password/token/cookie | Ditutup |
+
+### Risiko yang Belum Ditutup
+
+- **HSTS (`Strict-Transport-Security`):** belum aktif pada `localhost` karena server pengembangan berjalan di HTTP lokal; wajib diaktifkan pada reverse proxy/deployment HTTPS production.
+- **CSP `'unsafe-inline'`:** `script-src` masih menggunakan `'unsafe-inline'` untuk kompatibilitas hidrasi Next.js App Router; peningkatan ke CSP berbasis *nonce* per-request belum diterapkan.
+- **Temuan `npm audit` pada `surkem/backend`:** paket `effect` (dependensi transitif `prisma@7.10.1`) dan `cross-spawn`/`semver` di `surkem/backend` belum diperbaiki agar tidak memicu *downgrade* breaking ke `prisma@6.12.0`.
+- **Rate limit in-memory:** pembatasan laju Better Auth saat ini bersifat *in-memory* untuk satu instance; pada deployment multi-instance perlu penyimpanan bersama (misalnya Redis atau database).

@@ -9,6 +9,7 @@ import {
 import { ambilSesi } from '@/lib/dal';
 import { boleh } from '@/lib/otorisasi';
 import { cakupanDataPengajuan } from '@/lib/layanan/death-report';
+import { catatKejadian } from '@/lib/log';
 
 const reportStatuses = [
   'DRAFT_ENCRYPTED',
@@ -20,12 +21,12 @@ const reportStatuses = [
 
 const registrationNumberSchema = z.string().trim().min(1).max(100);
 
-const updateReportSchema = z.object({
+const updateReportSchema = z.strictObject({
   status: z.enum(reportStatuses).optional(),
   rtRwSignature: z.record(z.string(), z.json()).optional(),
   dukcapilIssuance: z.record(z.string(), z.json()).optional(),
   notes: z.string().trim().max(1000).optional(),
-}).strict().refine((data) => Object.keys(data).length > 0, {
+}).refine((data) => Object.keys(data).length > 0, {
   message: 'Minimal satu field perubahan harus dikirim.',
 });
 
@@ -119,9 +120,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   if (!pengguna) {
     return problemResponse(request, 401, 'Unauthorized', 'Authentication is required.');
   }
-  const isRTRW = boleh(pengguna, 'pengajuan:verifikasi');
-  const isAdmin = boleh(pengguna, 'pengajuan:terbitkan');
-  if (!isRTRW && !isAdmin) {
+  if (!boleh(pengguna, 'pengajuan:lihat')) {
     return problemResponse(request, 403, 'Forbidden', 'You cannot update death reports.');
   }
 
@@ -160,40 +159,50 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     );
   }
 
+  const isRTRW = boleh(pengguna, 'pengajuan:verifikasi');
+  const isAdmin = boleh(pengguna, 'pengajuan:terbitkan');
+  const isPengguna = pengguna.peran === 'PENGGUNA';
+
+  if (
+    isPengguna &&
+    (input.data.status !== undefined ||
+      input.data.rtRwSignature !== undefined ||
+      input.data.dukcapilIssuance !== undefined)
+  ) {
+    return problemResponse(request, 403, 'Forbidden', 'This role cannot perform the requested report transition.');
+  }
+  if (
+    (isRTRW && input.data.status !== 'ED25519_SIGNED') ||
+    (isAdmin && input.data.status !== undefined && input.data.status !== 'CERTIFICATE_ISSUED')
+  ) {
+    return problemResponse(request, 403, 'Forbidden', 'This role cannot perform the requested report transition.');
+  }
+
   try {
     const cakupan = await cakupanDataPengajuan(pengguna);
     if (!cakupan) {
       return problemResponse(request, 403, 'Forbidden', 'No officer territory is assigned to this account.');
     }
-    const existing = await prisma.deathReport.findFirst({
+
+    const updated = await prisma.deathReport.updateMany({
       where: { registrationNumber: id.data, ...cakupan },
-      select: { id: true, status: true },
+      data: input.data,
     });
-    if (!existing) {
+    if (updated.count === 0) {
+      catatKejadian('akses_ditolak', {
+        userId: pengguna.id,
+        registrationNumber: id.data,
+        rute: 'PATCH /api/v1/reports/[registrationNumber]',
+      });
       return problemResponse(request, 404, 'Not Found', 'The report was not found.');
     }
 
-    if (
-      (isRTRW && input.data.status !== 'ED25519_SIGNED') ||
-      (isAdmin && input.data.status !== undefined && input.data.status !== 'CERTIFICATE_ISSUED')
-    ) {
-      return problemResponse(request, 403, 'Forbidden', 'This role cannot perform the requested report transition.');
-    }
-    if (
-      isRTRW &&
-      existing.status !== 'AWAITING_RTRW_APPROVAL' &&
-      existing.status !== 'DRAFT_ENCRYPTED'
-    ) {
-      return problemResponse(request, 403, 'Forbidden', 'This report is not awaiting RT/RW review.');
-    }
-    if (isAdmin && input.data.status === 'CERTIFICATE_ISSUED' && existing.status !== 'ED25519_SIGNED' && existing.status !== 'PROCESSING_DUKCAPIL') {
-      return problemResponse(request, 403, 'Forbidden', 'This report is not ready for Dukcapil issuance.');
-    }
-
-    const row = await prisma.deathReport.update({
-      where: { id: existing.id },
-      data: input.data,
+    const row = await prisma.deathReport.findFirst({
+      where: { registrationNumber: id.data, ...cakupan },
     });
+    if (!row) {
+      return problemResponse(request, 404, 'Not Found', 'The report was not found.');
+    }
     revalidateTag('DeathReport', 'max');
     return Response.json({ report: toDeathReport(row) });
   } catch (error) {

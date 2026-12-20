@@ -10,7 +10,10 @@ import {
 } from '../../../../backend/src/http/problem-details';
 import { ambilSesi } from '@/lib/dal';
 import { boleh } from '@/lib/otorisasi';
-import { cakupanDataPengajuan } from '@/lib/layanan/death-report';
+import {
+  cakupanDataPengajuan,
+  cariPengajuanAman,
+} from '@/lib/layanan/death-report';
 import { z } from 'zod';
 
 const reportStatuses = [
@@ -26,6 +29,7 @@ const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).optional(),
   batas: z.coerce.number().int().min(1).max(50).optional(),
   status: z.enum(reportStatuses).optional(),
+  q: z.string().trim().max(50).optional(),
 }).strict().refine(
   ({ limit, batas }) => limit === undefined || batas === undefined,
   { message: 'Gunakan salah satu parameter limit atau batas.', path: ['batas'] }
@@ -130,8 +134,15 @@ export async function GET(request: Request) {
     );
   }
 
-  const { page, status } = query.data;
+  const { page, status, q } = query.data;
   const limit = query.data.batas ?? query.data.limit ?? 25;
+  if (q !== undefined) {
+    const reports = await cariPengajuanAman(pengguna, q);
+    if (!reports) {
+      return problemResponse(request, 403, 'Forbidden', 'No officer territory is assigned to this account.');
+    }
+    return Response.json({ reports });
+  }
   const cakupan = await cakupanDataPengajuan(pengguna);
   if (!cakupan) {
     return problemResponse(request, 403, 'Forbidden', 'No officer territory is assigned to this account.');
